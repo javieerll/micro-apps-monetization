@@ -54,6 +54,7 @@ V={
 .ticket{border:1.5px solid #c9a46a;background:linear-gradient(180deg,color-mix(in srgb,#e9c58f 14%,transparent),transparent 60%)}
 .ticket h2{font-size:56px}
 .day b{font-size:28px}
+h1,h2,h3,.logo,.day b,.ag .t,.kpi b,nav strong{font-variant-numeric:lining-nums;font-feature-settings:'lnum' 1}
 .tabs a[aria-current=page]{background:var(--brand)}
 @media(max-width:600px){.hero svg.pole{opacity:.5}}''',
    NAVNAME='Citas', T_SVC='¿Qué te hacemos?',
