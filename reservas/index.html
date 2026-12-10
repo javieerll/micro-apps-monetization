@@ -51,7 +51,7 @@ button{cursor:pointer}a{color:var(--pole)}
 </style>
 <nav class="top">
   <strong style="font-family:'Big Shoulders Display';font-size:20px">Reservas</strong>
-  <div class="tabs"><a href="#reservar" id="tabC">Pedir cita</a><a href="#panel" id="tabP">Soy el negocio</a></div>
+  <span id="navR"></span>
 </nav>
 <header class="hero">
   <svg class="pole" viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -158,6 +158,8 @@ footer{padding:32px 0 48px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 10px}
 .sv{position:sticky;bottom:0;background:var(--bg);padding:12px 0;display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);margin-top:16px;flex-wrap:wrap}
 .login{max-width:420px;margin:24px auto}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:9;background:var(--ink);color:var(--bg);padding:14px 18px;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.3);max-width:min(92vw,460px);font-weight:500}
+#toast b{color:var(--brand);filter:brightness(1.6)}
 @media(max-width:600px){.hrow{grid-template-columns:28px 40px repeat(2,minmax(0,1fr))}.hrow .p{display:none}.blk{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:5.5em;margin-inline-start:-6em;color:var(--mute);font-size:13px}.stack td:empty{display:none}}
 </style>
@@ -165,11 +167,13 @@ footer{padding:32px 0 48px}
 <main id="vLogin" class="wrap" hidden>
   <section class="step login"><h2>Entrar al panel</h2>
     <p class="small" style="margin-top:-4px">Solo para el dueño del negocio.</p>
-    <form id="fLogin"><label class="fld">Email<input id="lEmail" type="email" autocomplete="username"></label><label class="fld">Contraseña<input id="lPass" type="password" autocomplete="current-password"></label><div class="err" id="lErr" role="alert"></div><button class="btn">Entrar</button></form>
+    <form id="fLogin"><label class="fld">Email<input id="lEmail" type="email" autocomplete="username"></label><label class="fld">Contraseña<input id="lPass" type="password" autocomplete="current-password"></label><div class="err" id="lErr" role="alert"></div><div class="chips"><button class="btn">Entrar</button><button type="button" class="chip" data-act="forgot">¿Olvidaste la contraseña?</button></div></form>
+    <form id="fReset" hidden><p>Pon tu nueva contraseña (mínimo 8 caracteres).</p><label class="fld">Nueva contraseña<input id="rPass" type="password" autocomplete="new-password" minlength="8"></label><button class="btn">Guardar contraseña</button></form>
   </section>
 </main>
 <main id="vPan" class="wrap" hidden>
-  <div class="chips" style="justify-content:space-between;margin-top:14px"><span class="small" id="pWho"></span><button type="button" class="chip" data-act="logout">Salir</button></div>
+  <div class="chips" style="justify-content:space-between;margin-top:14px"><span class="small" id="pWho"></span><span class="chips"><button type="button" class="chip" data-act="avisos" id="bAvisos">Activar avisos de citas</button><button type="button" class="chip" data-act="logout">Salir</button></span></div>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
   <div class="pgrid">
     <div>
     <section class="step"><h2>Agenda</h2>
@@ -202,6 +206,8 @@ footer{padding:32px 0 48px}
 const SB_URL='https://tsqvkccneoffpsumjtwg.supabase.co',SB_KEY='sb_publishable_xWsVrLccS5-FuoHkfYwHjg_p_VDOL00';
 const P=new URLSearchParams(location.search);
 const SLUG=(P.get('n')||P.get('negocio')||'demo-barberia').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40);
+const MODE='cliente';
+const CLIENT_BASE=MODE==='negocio'?new URL('../',location.href).href.split('?')[0]:location.origin+location.pathname;
 const DN=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'],DL=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'],MN=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 const $=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(2,'0');
@@ -277,7 +283,7 @@ function brand(src){
   $('hMeta').innerHTML=[esc(src.tipo),esc(src.dir),tel?`Tel. <a href="tel:+${tel.length===9?'34'+tel:tel}">${esc(src.tel)}</a>`:''].filter(Boolean).join(' · ');
   const w=String(src.nombre||'?').split(/\s+/).filter(x=>x.length>2);
   $('hLogo').textContent=(w.slice(0,2).map(x=>x[0]).join('')||'?').toUpperCase();
-  document.title='Pide tu cita · '+(src.nombre||'');
+  document.title=(MODE==='negocio'?'Agenda · ':'Pide tu cita · ')+(src.nombre||'');
   $('rgpdTxt').textContent=`Acepto que ${src.nombre||'el negocio'} use mi nombre y teléfono solo para gestionar mis citas y enviarme el recordatorio. Puedo pedir que los borren cuando quiera.`;
 }
 
@@ -326,16 +332,29 @@ function wa(m){let t=digits(neg.tel);if(!t)return'';if(t.length===9)t='34'+t;ret
 /* ---------- panel ---------- */
 async function loadPanel(){
   $('pMsg').textContent='';
-  const r=await sb.from('res_negocios').select('*').eq('slug',SLUG).eq('owner_id',user.id).maybeSingle();
-  if(r.error||!r.data){pNeg=null;$('vPan').hidden=true;$('vLogin').hidden=false;$('lErr').textContent='Esta cuenta no gestiona este negocio.';return}
-  pNeg=r.data;
+  const r=await sb.from('res_negocios').select('*').eq('owner_id',user.id).order('created_at').limit(1).maybeSingle();
+  if(r.error||!r.data){pNeg=null;$('vPan').hidden=true;$('vLogin').hidden=false;$('lErr').textContent='Esta cuenta no tiene ningún negocio activo. Habla con el equipo de TRASNIA.';return}
+  pNeg=r.data;brand(pNeg);
   const[a,b]=await Promise.all([sb.from('res_servicios').select('*').eq('negocio_id',pNeg.id).eq('activo',true).order('orden'),sb.from('res_equipo').select('*').eq('negocio_id',pNeg.id).eq('activo',true).order('orden')]);
   pSvcs=a.data||[];pTeam=b.data||[];
   $('pWho').textContent='Conectado como '+(user.email||'');
-  const link=location.origin+location.pathname+'?n='+encodeURIComponent(SLUG);
+  const link=CLIENT_BASE+'?n='+encodeURIComponent(pNeg.slug);
   $('pLink').innerHTML=`Enlace para tus clientes (ponlo en Instagram, Google y WhatsApp): <a href="${esc(link)}">${esc(link)}</a> <button type="button" class="chip" data-act="copy">Copiar</button>`;
   dirty=false;renderForms();await loadDay();
-  if(!chan)chan=sb.channel('res-'+pNeg.id).on('postgres_changes',{event:'*',schema:'public',table:'res_citas',filter:'negocio_id=eq.'+pNeg.id},()=>loadDay()).subscribe();
+  if(!chan)chan=sb.channel('res-'+pNeg.id).on('postgres_changes',{event:'*',schema:'public',table:'res_citas',filter:'negocio_id=eq.'+pNeg.id},nueva).subscribe();
+  $('bAvisos').textContent=('Notification' in window&&Notification.permission==='granted')?'Avisos activados':'Activar avisos de citas';
+}
+let lastManual=0,audioCtx=null;
+function beep(){try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.connect(g);g.connect(audioCtx.destination);o.frequency.value=880;g.gain.setValueAtTime(.2,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.6);o.start();o.stop(audioCtx.currentTime+.6)}catch(x){}}
+function toast(html){const t=$('toast');t.innerHTML=html;t.hidden=false;clearTimeout(t._t);t._t=setTimeout(()=>{t.hidden=true},9000)}
+async function nueva(p){
+  const c=p&&p.new;
+  if(p&&p.eventType==='INSERT'&&c&&c.tipo==='cita'&&Date.now()-lastManual>6000){
+    const txt=`Nueva cita: ${fdate(c.fecha)} a las ${hm(c.ini)} · ${c.servicio_nombre} · ${c.cliente_nombre}`;
+    toast('<b>Nueva cita</b><br>'+esc(fdate(c.fecha))+' a las '+hm(c.ini)+' · '+esc(c.servicio_nombre)+'<br>'+esc(c.cliente_nombre)+' '+esc(c.cliente_tel));beep();
+    try{if('Notification' in window&&Notification.permission==='granted'){const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(reg)reg.showNotification(pNeg.nombre||'Nueva cita',{body:txt,icon:'icon-192.png',tag:c.id});else new Notification(pNeg.nombre||'Nueva cita',{body:txt,icon:'icon-192.png'})}}catch(x){}
+  }else if(p&&p.eventType==='UPDATE'&&c&&c.tipo==='cita'&&c.estado==='x'&&p.old&&p.old.estado!=='x'){toast('<b>Cita anulada</b><br>'+esc(fdate(c.fecha))+' a las '+hm(c.ini)+' · '+esc(c.cliente_nombre));beep()}
+  loadDay();
 }
 async function loadDay(){
   if(!pNeg)return;
@@ -393,18 +412,16 @@ async function saveCfg(){
       r=e.id?await sb.from('res_equipo').update(row).eq('id',e.id):await sb.from('res_equipo').insert({...row,negocio_id:pNeg.id});if(r.error)throw r.error}
     if(c.quitS.length){r=await sb.from('res_servicios').update({activo:false}).in('id',c.quitS);if(r.error)throw r.error}
     if(c.quitE.length){r=await sb.from('res_equipo').update({activo:false}).in('id',c.quitE);if(r.error)throw r.error}
-    dirty=false;await loadPanel();await loadPublic().catch(()=>{});$('pMsg').textContent='Guardado. Los clientes ya ven los cambios.';
+    dirty=false;await loadPanel();$('pMsg').textContent='Guardado. Los clientes ya ven los cambios.';
   }catch(e){$('pMsg').textContent='No se pudo guardar: '+msg(e)}
 }
 
 /* ---------- rutas ---------- */
 async function route(){
-  const p=location.hash==='#panel';
-  $('tabC').toggleAttribute('aria-current',!p);$('tabP').toggleAttribute('aria-current',p);
-  if(p)$('tabP').setAttribute('aria-current','page');else $('tabC').setAttribute('aria-current','page');
+  const p=MODE==='negocio';
   $('vCli').hidden=p;
   if(!p){$('vLogin').hidden=true;$('vPan').hidden=true;brand(neg);renderClient();return}
-  if(!user){$('vLogin').hidden=false;$('vPan').hidden=true;return}
+  if(!user){$('vLogin').hidden=false;$('vPan').hidden=true;$('hName').textContent='Panel del negocio';$('hSlogan').textContent='Tu agenda de citas, al momento.';$('hMeta').textContent='';$('hLogo').textContent='✂';return}
   $('vLogin').hidden=true;$('vPan').hidden=false;
   if(!pNeg)await loadPanel();else{renderForms();renderAgenda()}
 }
@@ -432,8 +449,11 @@ document.addEventListener('click',async e=>{
   else if(a==='addHol'){const v=$('holD').value;if(!v)return;draft.festivos=[...new Set([...(draft.festivos||[]),v])];edited();renderForms(true)}
   else if(a==='delHol'){draft.festivos=(draft.festivos||[]).filter(x=>x!==el.dataset.f);edited();renderForms(true)}
   else if(a==='save')saveCfg();
+  else if(a==='forgot'){const em=$('lEmail').value.trim();if(!/^\S+@\S+\.\S+$/.test(em)){$('lErr').textContent='Escribe arriba tu email y vuelve a pulsar.';return}
+    const r=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});$('lErr').textContent=r.error?msg(r.error):'Te hemos enviado un correo para poner una contraseña nueva. Ábrelo en este móvil.'}
+  else if(a==='avisos'){beep();if(!('Notification' in window)){el.textContent='Avisos con sonido (este móvil no admite notificaciones)';return}const r=await Notification.requestPermission();el.textContent=r==='granted'?'Avisos activados':'Avisos solo con sonido (permiso denegado)'}
   else if(a==='logout'){await sb.auth.signOut();user=null;pNeg=null;if(chan){sb.removeChannel(chan);chan=null}route()}
-  else if(a==='copy'){const t=location.origin+location.pathname+'?n='+SLUG;try{await navigator.clipboard.writeText(t);el.textContent='Copiado'}catch(x){el.textContent='Cópialo a mano'}}
+  else if(a==='copy'){const t=CLIENT_BASE+'?n='+(pNeg?pNeg.slug:SLUG);try{await navigator.clipboard.writeText(t);el.textContent='Copiado'}catch(x){el.textContent='Cópialo a mano'}}
 });
 function edited(){dirty=true;$('pMsg').textContent='Cambios sin guardar.'}
 function onEdit(e){
@@ -457,8 +477,8 @@ $('fBlk').addEventListener('submit',async e=>{
 $('fMan').addEventListener('submit',async e=>{
   e.preventDefault();const t=toMin($('mnT').value),s=pSvcs.find(x=>x.id===$('mnS').value),b=$('mnB').value,n=$('mnN').value.trim();
   if(t==null||!s||!b||n.length<2){$('pMsg').textContent='Pon hora, servicio, profesional y nombre.';return}
-  const r=await sb.from('res_citas').insert({negocio_id:pNeg.id,equipo_id:b,servicio_id:s.id,tipo:'cita',servicio_nombre:s.nombre,precio:s.precio,fecha:agDay,ini:t,dur:s.dur,cliente_nombre:n.slice(0,60),cliente_tel:$('mnTel').value.trim().slice(0,20),rgpd:true});
-  $('pMsg').textContent=r.error?'No se pudo apuntar: '+msg(r.error):'Cita apuntada.';if(!r.error)$('fMan').reset();loadDay();
+  lastManual=Date.now();const r=await sb.from('res_citas').insert({negocio_id:pNeg.id,equipo_id:b,servicio_id:s.id,tipo:'cita',servicio_nombre:s.nombre,precio:s.precio,fecha:agDay,ini:t,dur:s.dur,cliente_nombre:n.slice(0,60),cliente_tel:$('mnTel').value.trim().slice(0,20),rgpd:true});
+  lastManual=Date.now();$('pMsg').textContent=r.error?'No se pudo apuntar: '+msg(r.error):'Cita apuntada.';if(!r.error)$('fMan').reset();loadDay();
 });
 $('fLogin').addEventListener('submit',async e=>{
   e.preventDefault();$('lErr').textContent='Entrando…';
@@ -485,12 +505,23 @@ $('fBook').addEventListener('submit',async e=>{
   $('bAgain').onclick=()=>{$('done').hidden=true;$('flow').hidden=false;sel.t=null;$('fBook').reset();renderClient()};
   await Promise.all([loadMine(),loadOcup()]);renderMine();$('done').scrollIntoView({block:'start'});
 });
-window.addEventListener('hashchange',route);
+$('fReset').addEventListener('submit',async e=>{
+  e.preventDefault();const pw=$('rPass').value;if(pw.length<8){$('lErr').textContent='Mínimo 8 caracteres.';return}
+  const r=await sb.auth.updateUser({password:pw});
+  if(r.error){$('lErr').textContent=msg(r.error);return}
+  $('fReset').hidden=true;$('fLogin').hidden=false;$('lErr').textContent='Contraseña cambiada.';user=r.data.user;history.replaceState(null,'',location.pathname);route();
+});
 
 async function start(){
   if(!window.supabase){$('cLoad').textContent='No se pudo cargar. Revisa la conexión y recarga.';return}
   sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,storageKey:'res-auth'}});
   const tkn=P.get('c');if(tkn&&/^[0-9a-f-]{36}$/.test(tkn))lsSet([...lsGet(),tkn]);
+  sb.auth.onAuthStateChange((ev,ses)=>{if(ev==='PASSWORD_RECOVERY'){user=null;$('vCli').hidden=true;$('vPan').hidden=true;$('vLogin').hidden=false;$('fLogin').hidden=true;$('fReset').hidden=false;$('lErr').textContent=''}});
+  if(MODE==='negocio'){
+    const s=await sb.auth.getSession();user=s.data.session?s.data.session.user:null;
+    if(!$('fReset').hidden)return;
+    route();return;
+  }
   try{
     const s=await sb.auth.getSession();user=s.data.session?s.data.session.user:null;
     const ok=await loadPublic();if(!ok)return;
@@ -498,8 +529,8 @@ async function start(){
     $('cLoad').hidden=true;$('cBody').hidden=false;
     brand(neg);route();
   }catch(e){$('cLoad').textContent='No se pudo cargar: '+msg(e)}
-  setInterval(async()=>{if(location.hash!=='#panel'&&neg){await loadOcup();renderClient()}},30000);
-  document.addEventListener('visibilitychange',async()=>{if(!document.hidden&&neg){await Promise.all([loadOcup(),loadMine()]);if(location.hash!=='#panel')renderClient()}});
+  setInterval(async()=>{if(MODE==='cliente'&&neg){await loadOcup();renderClient()}},30000);
+  document.addEventListener('visibilitychange',async()=>{if(!document.hidden&&neg){await Promise.all([loadOcup(),loadMine()]);renderClient()}});
 }
 start();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
